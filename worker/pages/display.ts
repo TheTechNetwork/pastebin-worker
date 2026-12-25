@@ -2,44 +2,30 @@ import { renderToReadableStream } from "react-dom/server.edge"
 import React from "react"
 import { DisplayPasteView } from "../../frontend/pages/DisplayPasteView.js"
 import type { PasteMetadata } from "../storage/storage.js"
-import type { SerializedPasteData, MetaResponse } from "../../shared/interfaces.js"
+import { metaResponseFromMetadata } from "../storage/storage.js"
+import type { SerializedPasteData } from "../../shared/interfaces.js"
 import { decode, escapeHtml } from "../common.js"
-import manifest from "../../dist/frontend/.vite/manifest.json"
-import chardet from "chardet"
-import { getAssetPaths, DARK_MODE_SCRIPT, MAX_SSR_FILE_SIZE, type Manifest } from "../ssrUtils.js"
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer)
-  let binary = ""
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte)
-  }
-  return btoa(binary)
-}
-
-async function streamToArrayBuffer(stream: ReadableStream<Uint8Array>): Promise<ArrayBuffer> {
-  const reader = stream.getReader()
-  const chunks: Uint8Array[] = []
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(value)
-  }
-  const totalLength = chunks.reduce((acc, chunk) => acc + chunk.length, 0)
-  const result = new Uint8Array(totalLength)
-  let offset = 0
-  for (const chunk of chunks) {
-    result.set(chunk, offset)
-    offset += chunk.length
-  }
-  return result.buffer
-}
+import manifest from "../../dist/frontend/.vite/ssr-manifest.json"
+import { detectUtf8 } from "../../shared/encoding.js"
+import {
+  arrayBufferToBase64,
+  getAssetPaths,
+  renderCssLinks,
+  renderPreloadLinks,
+  streamToArrayBuffer,
+  DARK_MODE_SCRIPT,
+  MAX_SSR_FILE_SIZE,
+} from "../ssrUtils.js"
 
 export async function renderDisplayPage(
   env: Env,
   name: string,
+  urlFilename: string | undefined,
+  urlExt: string | undefined,
   paste: ArrayBuffer | ReadableStream<Uint8Array>,
   metadata: PasteMetadata,
+  // the canonical URL of the page, for crawlers and link previews
+  pageUrl: string,
 ): Promise<string | null> {
   // Skip SSR for encrypted files (client needs hash key to decrypt)
   if (metadata.encryptionScheme) {
@@ -53,23 +39,12 @@ export async function renderDisplayPage(
 
   const content = paste instanceof ArrayBuffer ? paste : await streamToArrayBuffer(paste)
 
-  // Detect binary files
-  const utf8CompatibleEncodings = ["UTF-8", "ASCII", "ISO-8859-1"]
-  const encoding = chardet.detect(new Uint8Array(content))
-  const isBinary = encoding === null || !utf8CompatibleEncodings.includes(encoding)
+  const encoding = detectUtf8(new Uint8Array(content))
+  const isBinary = encoding === null
 
   const contentBase64 = arrayBufferToBase64(content)
 
-  const metaResponse: MetaResponse = {
-    lastModifiedAt: new Date(metadata.lastModifiedAtUnix * 1000).toISOString(),
-    createdAt: new Date(metadata.createdAtUnix * 1000).toISOString(),
-    expireAt: new Date(metadata.willExpireAtUnix * 1000).toISOString(),
-    sizeBytes: metadata.sizeBytes,
-    location: metadata.location,
-    filename: metadata.filename,
-    highlightLanguage: metadata.highlightLanguage,
-    encryptionScheme: metadata.encryptionScheme,
-  }
+  const metaResponse = metaResponseFromMetadata(metadata)
 
   const serializedData: SerializedPasteData = {
     content: contentBase64,
@@ -79,7 +54,10 @@ export async function renderDisplayPage(
     guessedEncoding: encoding,
   }
 
-  const pasteFile = new File([content], metadata.filename || name)
+  const inferredFilename = urlFilename || (urlExt && name + urlExt) || metadata.filename || name
+  const pasteFile = new File([content], inferredFilename)
+  const titleName =
+    name + (urlFilename ? " / " + urlFilename : urlExt ? urlExt : metadata.filename ? " / " + metadata.filename : "")
 
   const config: Env = {
     DEPLOY_URL: env.DEPLOY_URL,
@@ -105,6 +83,8 @@ export async function renderDisplayPage(
       },
       isLoading: false,
       name,
+      ext: urlExt,
+      filename: urlFilename,
       config,
     }),
   )
@@ -118,7 +98,7 @@ export async function renderDisplayPage(
     html += decode(value.buffer as ArrayBuffer)
   }
 
-  const { jsFile, cssPath } = getAssetPaths(manifest as Manifest, "display.html")
+  const { jsFile, cssPaths, preloadPaths } = getAssetPaths(manifest, "display.html")
 
   return `<!doctype html>
 <html lang="en">
@@ -126,8 +106,11 @@ export async function renderDisplayPage(
 <meta charset="UTF-8" />
 <link rel="icon" href="/favicon.ico" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${escapeHtml(env.INDEX_PAGE_TITLE)} / ${escapeHtml(name)}</title>
-<link rel="stylesheet" href="/${cssPath}">
+<title>${escapeHtml(env.INDEX_PAGE_TITLE)} / ${escapeHtml(titleName)}</title>
+<link rel="canonical" href="${escapeHtml(pageUrl)}" />
+<meta property="og:url" content="${escapeHtml(pageUrl)}" />
+${renderCssLinks(cssPaths)}
+${renderPreloadLinks(preloadPaths)}
 <script>
 ${DARK_MODE_SCRIPT}
 </script>

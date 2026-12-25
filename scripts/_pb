@@ -1,9 +1,25 @@
 #compdef pb
 
-local -a root_args=(
+__pb_hist_names() {
+    # names of the pastes in pb's history, latest first, on the endpoint
+    # given by --base-url or $PB_DOMAIN
+    local -a base_args names
+    local i=${words[(i)--base-url]}
+    (( i < $#words )) && base_args=(--base-url "${words[i+1]}")
+    names=(${(f)"$(pb list --names $base_args 2>/dev/null)"})
+    compadd -V history -- $names
+}
+
+# Flags accepted at any position (before OR after the action).
+local -a common_args=(
+    '(-h --help)'{-h,--help}'[print help]'
     '(-d --dry)'{-d,--dry}'[dry run]'
     '(-v --verbose)'{-v,--verbose}'[verbose]'
-    '(-h --help)'{-h,--help}'[print help]'
+    '--base-url[Base URL (overrides $PB_DOMAIN)]:url'
+)
+
+local -a root_args=(
+    $common_args
     '1:command:->commands'
     '*::arguments:->arguments'
 )
@@ -17,14 +33,12 @@ case "$state" in
         {u,update}":Update paste"
         {d,delete}":Delete paste"
         {g,get}":Get paste"
+        {l,list}":List pastes from history"
+        "history:Maintain the history file"
     )
     _describe -t pb-commands 'pb.sh command' cmdlist
     ;;
 (arguments)
-    local -a common_args=(
-        '(-d --dry)'{-d,--dry}'[dry run]'
-        '(-v --verbose)'{-v,--verbose}'[verbose]'
-    )
 
     case ${line[1]} in
     (p|post)
@@ -37,6 +51,9 @@ case "$state" in
             '(-s --passwd)'{-s,--passwd}'[Password]:Password of paste'
             '(-p --private)'{-p,--private}'[Make generated paste name longer for privacy]'
             '(-x --clip)'{-x,--clip}'[Clip the url to the clipboard]'
+            '(-u --unencrypted -E --encrypt)'{-u,--unencrypted}'[Upload without client-side encryption]'
+            '(-u --unencrypted -E --encrypt)'{-E,--encrypt}'[Client-side AES-GCM encryption (default)]'
+            '(-F --filename)'{-F,--filename}'[Filename to store with paste]:filename'
         )
         _arguments -s $args $common_args
         ;;
@@ -45,29 +62,53 @@ case "$state" in
         local -a args=(
             '(-f -c --file --content -)'{-c,--content}'[Read the paste from file]'
             '(-f -c --file --content -)'{-f,--file}'[Content of the paste]:paste from file:_files'
-            '*:paste name'
+            '*:paste name:__pb_hist_names'
 
             '(-e --expire)'{-e,--expire}'[Expiration time]:expiration'
             '(-s --passwd)'{-s,--passwd}'[Password]:Password of paste'
             '(-x --clip)'{-x,--clip}'[Clip the url to the clipboard]'
+            '(-u --unencrypted -E --encrypt)'{-u,--unencrypted}'[Upload without client-side encryption]'
+            '(-u --unencrypted -E --encrypt)'{-E,--encrypt}'[Client-side AES-GCM encryption (default)]'
+            '(-F --filename)'{-F,--filename}'[Filename to store with paste]:filename'
         )
         _arguments -s $args $common_args
         ;;
 
     (g|get)
         local -a args=(
-            '*:paste name'
+            '*:paste name:__pb_hist_names'
 
-            '(-l --lang)'{-l,--lang}'[Highlight with language in a web page]:language'
-            '(-m --mine)'{-m,--mine}'[Content of the paste]:mimetype'
             '(-o --output)'{-o,--output}'[Output the paste in file]:file:_files'
-            '(-u --url)'{-u,--url}'[Make a 302 redirection]'
+            '(-u --url --meta)'{-u,--url}'[Make a 302 redirection]'
+            '(-u --url --meta)--meta[Fetch /m/<name> metadata as JSON]'
+            '(-K --key)'{-K,--key}'[Decryption key (overrides history)]:key'
+            '--no-decrypt[Do not decrypt encrypted pastes]'
+            '--save[Save under DIR using server filename]::dir:_files -/'
+            '(-f --force)'{-f,--force}'[Overwrite existing file without prompting]'
         )
         _arguments -s $args $common_args
         ;;
 
     (d|delete)
-        _arguments -s $common_args
+        _arguments -s '*:paste name:__pb_hist_names' $common_args
+        ;;
+
+    (l|list)
+        local -a args=(
+            '(-a --all)'{-a,--all}'[Include deleted and expired pastes]'
+            '--all-endpoints[Include pastes on other endpoints]'
+            '(--json --names)--json[Print one JSON object per paste]'
+            '(--json --names)--names[Print paste names only]'
+        )
+        _arguments -s $args $common_args
+        ;;
+
+    (history)
+        local -a args=(
+            '1:action:((migrate\:"Import the old history file" prune\:"Drop deleted and expired pastes"))'
+            '*:old history file:_files'
+        )
+        _arguments -s $args $common_args
         ;;
     esac
 esac
