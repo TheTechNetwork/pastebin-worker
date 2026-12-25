@@ -1,10 +1,15 @@
 import { WorkerError } from "./common.js"
+import { ParseError } from "../shared/parsers.js"
 
 import { handleOptions, corsWrapResponse } from "./handlers/handleCors.js"
 import { handlePostOrPut } from "./handlers/handleWrite.js"
 import { handleGet } from "./handlers/handleRead.js"
 import { handleDelete } from "./handlers/handleDelete.js"
 import { cleanExpiredInR2 } from "./storage/storage.js"
+import { handleLiveSocket } from "./live.js"
+import { LIVE_WS_PATH_PREFIX } from "../shared/live.js"
+
+export { LiveChannel } from "./live.js"
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -19,7 +24,10 @@ export default {
 
 async function handleRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   try {
-    if (request.method === "OPTIONS") {
+    if (new URL(request.url).pathname.startsWith(LIVE_WS_PATH_PREFIX)) {
+      // a WebSocket upgrade response must be returned untouched
+      return await handleLiveSocket(request, env)
+    } else if (request.method === "OPTIONS") {
       return handleOptions(request)
     } else {
       const response = await handleNormalRequest(request, env, ctx)
@@ -30,7 +38,9 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
       return response
     }
   } catch (e) {
-    if (e instanceof WorkerError) {
+    if (e instanceof ParseError) {
+      return corsWrapResponse(new Response(`Error 400: ${e.message}\n`, { status: 400 }))
+    } else if (e instanceof WorkerError) {
       return corsWrapResponse(
         new Response(`Error ${e.statusCode}: ${e.message}\n`, {
           status: e.statusCode,

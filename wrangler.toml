@@ -1,5 +1,7 @@
 name = "pastebin-worker"
 compatibility_date = "2025-04-24"
+# node:zlib, used to compress pastes
+compatibility_flags = ["nodejs_compat"]
 
 workers_dev = false
 main = "worker/index.ts"
@@ -17,6 +19,23 @@ binding = "ASSETS"
 [triggers]
 # clean r2 garbage every day
 crons = ["0 0 * * *"]
+
+[[durable_objects.bindings]]
+# one object per live channel, relaying encrypted messages between peers
+name = "LIVE_CHANNEL"
+class_name = "LiveChannel"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveRoom"]
+
+[[migrations]]
+tag = "v2"
+renamed_classes = [{ from = "LiveRoom", to = "LiveChannel" }]
+
+[observability]
+# enable to collect logs
+enabled = true
 
 #----------------------------------------
 # lines below are what you should modify
@@ -61,17 +80,32 @@ CACHE_PASTE_AGE = 600
 DEFAULT_EXPIRATION = "7d"
 
 # Max expiration
-MAX_EXPIRATION = "30d"
+MAX_EXPIRATION = "90d"
 
 # A collection of {username: password} pair
 # Leave empty to disable auth
 BASIC_AUTH = {}
 
-# Files larger than this threshold will be stored in R2
-R2_THRESHOLD = "100K"
+# Files larger than this threshold will be stored in R2. With COMPRESS_PASTE,
+# the size compared is that of the compressed content.
+R2_THRESHOLD = "20K"
+
+# Compress pastes with gzip before storing them, to cut the storage cost of
+# KV and R2. Turn it on only on the Workers Paid plan: compression takes CPU
+# time, around 10 ms per MB, which exceeds the 10 ms CPU limit per request
+# of the Free plan, and the Paid plan bills it. Encrypted pastes and
+# content that does not compress well are stored as is.
+COMPRESS_PASTE = true
 
 # File larger than this will be denied
-R2_MAX_ALLOWED = "100M"
+R2_MAX_ALLOWED = "256M"
 
-# The following mimetypes will be converted to text/plain
-DISALLOWED_MIME_FOR_PASTE = ["text/html", "audio/x-mpegurl"]
+# The following mimetypes will be converted to text/plain, on top of the
+# document types (HTML, XML and the like) that always are, so that a raw paste
+# never shows up as a web page. The /h/<name> preview page renders a paste in
+# a sandboxed frame of its own instead.
+DISALLOWED_MIME_FOR_PASTE = [
+  # opened as a playlist by some clients
+  "audio/x-mpegurl",
+  "application/vnd.apple.mpegurl",
+]

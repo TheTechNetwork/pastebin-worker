@@ -15,9 +15,7 @@ export function atob_utf8(value: string): string {
   )
 }
 
-export function escapeHtml(str: string): string {
-  return str.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[m]!)
-}
+export { escapeHtml } from "../shared/html.js"
 
 export class WorkerError extends Error {
   public statusCode: number
@@ -47,6 +45,21 @@ export function genRandStr(len: number) {
   return str
 }
 
-export function isLegalUrl(url: string): boolean {
-  return URL.canParse(url)
+// Workers extension to SubtleCrypto, mirrored from worker-configuration.d.ts.
+// DOM lib's SubtleCrypto interface (from tsconfig "lib": ["dom"]) lacks this
+// method, and the class declaration in worker-configuration.d.ts doesn't merge
+// with it; a local interface augmentation makes the method visible.
+declare global {
+  interface SubtleCrypto {
+    timingSafeEqual(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean
+  }
+}
+
+export function timingSafeEqual(a: string | undefined | null, b: string): boolean {
+  if (a === undefined || a === null) return false
+  const encoder = new TextEncoder()
+  const bufA = encoder.encode(a)
+  const bufB = encoder.encode(b)
+  if (bufA.byteLength !== bufB.byteLength) return false
+  return crypto.subtle.timingSafeEqual(bufA, bufB)
 }
