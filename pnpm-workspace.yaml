@@ -4,3 +4,6 @@ allowBuilds:
   esbuild: true
   msw: true
   workerd: true
+
+overrides:
+  'color-convert': npm:@unabandoned/color-convert@^3.3.0
