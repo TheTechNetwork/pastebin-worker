@@ -4,3 +4,10 @@ allowBuilds:
   esbuild: true
   msw: true
   workerd: true
+
+overrides:
+  "color-convert": npm:@unabandoned/color-convert@^3.3.0
+
+# Our own packages, pinned to exact versions, so pnpm's one-day wait doesn't hold them back.
+minimumReleaseAgeExclude:
+  - "@unabandoned/color-convert@3.3.0"
