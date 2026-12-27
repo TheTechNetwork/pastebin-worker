@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react"
+import type React from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { AutocompleteHandle } from "./ui/index.js"
 import { Autocomplete, AutocompleteItem, Input, Select, SelectItem } from "./ui/index.js"
 
