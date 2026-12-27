@@ -5,7 +5,8 @@
 // IMPORTANT: importing this file pulls highlight.js into the bundle (via the
 // glob and dynamic imports below). Only client entries may import it — never
 // any module reachable from the worker SSR entries.
-import React, { useEffect, useState } from "react"
+import type React from "react"
+import { useEffect, useState } from "react"
 import type { HLJSApi, LanguageFn } from "highlight.js"
 import aliasMap from "virtual:hljs-aliases"
 
